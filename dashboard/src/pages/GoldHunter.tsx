@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Search, Loader2, Plus, Sparkles, ArrowRight, CalendarDays } from 'lucide-react'
+import { Search, Loader2, Plus, Sparkles, ArrowRight, CalendarDays, MapPin } from 'lucide-react'
 import { api, type Project, type ProjectCreate } from '../lib/api'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { scrollToTop } from '../lib/utils'
+import { ModeToggle } from '../components/ModeToggle'
+import { SEARCH_REGIONS, type SeoMode } from '../lib/seoMode'
 
 type Seed = {
   keyword: string
@@ -19,6 +21,9 @@ type GoldHunterScan = {
   input_url: string
   audit_summary: string
   seeds: Seed[]
+  mode?: string
+  local_area?: string | null
+  search_locale?: string
   created_at: string
 }
 
@@ -131,6 +136,9 @@ export function GoldHunter() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [url, setUrl] = useState('')
+  const [mode, setMode] = useState<SeoMode>('emd')
+  const [localArea, setLocalArea] = useState('')
+  const [searchLocale, setSearchLocale] = useState('us')
 
   const [error, setError] = useState<string | null>(null)
 
@@ -140,7 +148,12 @@ export function GoldHunter() {
   })
 
   const scanMutation = useMutation({
-    mutationFn: (targetUrl: string) => api.postAI<GoldHunterScan>('/goldhunter/scan', { url: targetUrl }),
+    mutationFn: (targetUrl: string) => api.postAI<GoldHunterScan>('/goldhunter/scan', {
+      url: targetUrl,
+      mode,
+      local_area: mode === 'local' ? localArea.trim() : undefined,
+      search_locale: searchLocale,
+    }),
     onMutate: () => setError(null),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goldhunter_history'] })
@@ -169,6 +182,10 @@ export function GoldHunter() {
   const handleScan = (e: React.FormEvent) => {
     e.preventDefault()
     if (!url.trim()) return
+    if (mode === 'local' && !localArea.trim()) {
+      setError('Local mode needs your service area / demography — for example "Spartanburg, SC".')
+      return
+    }
     scanMutation.mutate(url.trim())
   }
 
@@ -185,8 +202,14 @@ export function GoldHunter() {
           What should we explore?
         </h1>
         <p className="mt-4 text-base text-muted">
-          Drop in any page from your site. Our AI reads it, figures out what it could rank for, and hands you the seed keywords to build on.
+          {mode === 'local'
+            ? 'Drop in your local site and its demography. Our AI reads your services and hands you the local seed keywords customers in your area actually search.'
+            : 'Drop in any page from your site. Our AI reads it, figures out what it could rank for, and hands you the seed keywords to build on.'}
         </p>
+
+        <div className="mt-8 flex justify-center">
+          <ModeToggle mode={mode} onChange={setMode} disabled={scanning} />
+        </div>
 
         <form onSubmit={handleScan} className="relative mt-10">
           <div
@@ -207,7 +230,7 @@ export function GoldHunter() {
               variant="glow"
               size="lg"
               className="h-14 shrink-0 rounded-2xl px-7 text-base"
-              disabled={!url.trim() || scanning}
+              disabled={!url.trim() || scanning || (mode === 'local' && !localArea.trim())}
             >
               {scanning ? (
                 <>
@@ -222,6 +245,35 @@ export function GoldHunter() {
               )}
             </Button>
           </div>
+
+          {mode === 'local' && (
+            <div className="animate-fade-up relative mt-3 flex flex-col gap-3 sm:flex-row">
+              <div className="relative flex-1">
+                <MapPin className="pointer-events-none absolute left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-glow-amber" />
+                <Input
+                  className="h-12 rounded-2xl border-overlay/10 bg-raised/90 pl-11 pr-4 text-base shadow-input backdrop-blur"
+                  placeholder="Service area / demography — e.g. Spartanburg, SC"
+                  value={localArea}
+                  onChange={(e) => setLocalArea(e.target.value)}
+                  disabled={scanning}
+                  aria-label="Service area / demography"
+                />
+              </div>
+              <select
+                className="h-12 shrink-0 rounded-2xl border border-overlay/10 bg-raised/90 px-4 text-base text-ink shadow-input backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow-amber/40 focus-visible:border-glow-amber/60 disabled:opacity-50"
+                value={searchLocale}
+                onChange={(e) => setSearchLocale(e.target.value)}
+                disabled={scanning}
+                aria-label="Competitor search region"
+              >
+                {SEARCH_REGIONS.map((region) => (
+                  <option key={region.value} value={region.value}>
+                    {region.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </form>
 
         {error && (
@@ -259,6 +311,14 @@ export function GoldHunter() {
               <Card key={scan.id} className={`animate-fade-up p-8 sm:p-10 stagger-${Math.min(scanIndex + 1, 8)}`} >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="truncate text-base font-semibold text-ink">{hostOf(scan.input_url)}</span>
+                  {scan.mode === 'local' ? (
+                    <Badge variant="amber">
+                      <MapPin className="mr-1 h-3 w-3" />
+                      Local{scan.local_area ? ` · ${scan.local_area}` : ''}
+                    </Badge>
+                  ) : (
+                    <Badge variant="slate">EMD</Badge>
+                  )}
                   <a
                     href={scan.input_url}
                     target="_blank"
@@ -326,7 +386,9 @@ export function GoldHunter() {
                         scan_frequency: 'once',
                         target_keywords: allKeywords,
                         audit_summary: withoutCompetitorProfile(scan.audit_summary),
-                        search_locale: 'us',
+                        search_locale: scan.search_locale || 'us',
+                        seo_mode: scan.mode === 'local' ? 'local' : 'emd',
+                        local_area: scan.mode === 'local' ? (scan.local_area || undefined) : undefined,
                       })
                     }}
                   >

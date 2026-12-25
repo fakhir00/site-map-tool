@@ -114,6 +114,8 @@ class ProjectCreate(BaseModel):
     url_filter_patterns: Optional[List[str]] = None
     target_keywords: Optional[List[str]] = None
     search_locale: str = "us"
+    seo_mode: str = "emd"
+    local_area: Optional[str] = None
     audit_summary: Optional[str] = None
 
     @field_validator("domain")
@@ -171,6 +173,8 @@ class ProjectOut(BaseModel):
     target_keywords: Optional[List[str]]
     audit_summary: Optional[str] = None
     search_locale: str
+    seo_mode: str = "emd"
+    local_area: Optional[str] = None
     status: str
     urls_found: int
     urls_processed: int

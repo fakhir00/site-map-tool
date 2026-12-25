@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, ChevronDown, Radar, Sparkles } from 'lucide-react'
+import { AlertCircle, ChevronDown, MapPin, Radar, Sparkles } from 'lucide-react'
 import { api, type Project, type ProjectCreate } from '../lib/api'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
 import { Input } from '../components/ui/Input'
+import { ModeToggle } from '../components/ModeToggle'
+import { SEARCH_REGIONS, type SeoMode } from '../lib/seoMode'
 
 function displayHost(value: string) {
   try {
@@ -21,9 +23,11 @@ export default function ScanInterface() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
+  const [mode, setMode] = useState<SeoMode>('emd')
   const [form, setForm] = useState({
     site_url: '',
     primary_keyword: '',
+    local_area: '',
     search_locale: 'us',
   })
 
@@ -50,6 +54,11 @@ export default function ScanInterface() {
       return
     }
 
+    if (mode === 'local' && !form.local_area.trim()) {
+      alert('Local mode needs your service area / demography — for example "Spartanburg, SC".')
+      return
+    }
+
     createMutation.mutate({
       name: `Finding gaps for ${displayHost(siteUrl)}`,
       domain: siteUrl,
@@ -57,6 +66,8 @@ export default function ScanInterface() {
       scan_frequency: 'once',
       target_keywords: rawKeywords,
       search_locale: form.search_locale,
+      seo_mode: mode,
+      local_area: mode === 'local' ? form.local_area.trim() : undefined,
     })
   }
 
@@ -76,9 +87,13 @@ export default function ScanInterface() {
             Find content gaps.
           </h1>
           <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-muted">
-            Drop in your site and the keywords you want to own. We'll stack your sitemap
-            against your competitors' and surface the pages you're missing.
+            {mode === 'local'
+              ? "Drop in your local site, its demography, and the services you want to own. We'll stack your sitemap against local competitors in your area and surface the pages you're missing."
+              : "Drop in your site and the keywords you want to own. We'll stack your sitemap against your competitors' and surface the pages you're missing."}
           </p>
+          <div className="mt-7 flex justify-center">
+            <ModeToggle mode={mode} onChange={setMode} disabled={isStarting} />
+          </div>
         </div>
 
         {/* Form — the single thing to do */}
@@ -109,7 +124,7 @@ export default function ScanInterface() {
               <Input
                 className="h-12 text-base"
                 onChange={(event) => setForm({ ...form, primary_keyword: event.target.value })}
-                placeholder="sitemap generator, seo audit tool"
+                placeholder={mode === 'local' ? 'plumber spartanburg, emergency plumber near me' : 'sitemap generator, seo audit tool'}
                 required
                 value={form.primary_keyword}
               />
@@ -124,6 +139,42 @@ export default function ScanInterface() {
               )}
             </label>
 
+            {mode === 'local' ? (
+              <>
+                <label className="block">
+                  <span className="mb-2.5 block text-sm font-semibold text-ink">Service area / demography</span>
+                  <div className="relative">
+                    <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-glow-amber" />
+                    <Input
+                      className="h-12 pl-11 text-base"
+                      onChange={(event) => setForm({ ...form, local_area: event.target.value })}
+                      placeholder="Spartanburg, SC"
+                      required
+                      value={form.local_area}
+                    />
+                  </div>
+                  <span className="mt-2 block text-xs text-muted">
+                    Competitors are searched inside this demography.
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="mb-2.5 block text-sm font-semibold text-ink">Competitor search region</span>
+                  <select
+                    className="flex h-12 w-full rounded-xl border border-line bg-raised px-3 py-2 text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow-amber/40 focus-visible:border-glow-amber/60"
+                    onChange={(event) => setForm({ ...form, search_locale: event.target.value })}
+                    value={form.search_locale}
+                  >
+                    {SEARCH_REGIONS.map((region) => (
+                      <option key={region.value} value={region.value}>
+                        {region.label}{region.value === 'us' ? ' (Default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+            <>
             {/* Progressive disclosure — options stay out of the way */}
             <details className="rounded-xl border border-line bg-abyss/40 px-4 py-3">
               <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-muted transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
@@ -139,25 +190,25 @@ export default function ScanInterface() {
                     onChange={(event) => setForm({ ...form, search_locale: event.target.value })}
                     value={form.search_locale}
                   >
-                    <option value="us">United States (Default)</option>
-                    <option value="gb">United Kingdom</option>
-                    <option value="ca">Canada</option>
-                    <option value="au">Australia</option>
-                    <option value="in">India</option>
-                    <option value="de">Germany</option>
-                    <option value="fr">France</option>
+                    {SEARCH_REGIONS.map((region) => (
+                      <option key={region.value} value={region.value}>
+                        {region.label}{region.value === 'us' ? ' (Default)' : ''}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
               </div></div>
             </details>
+            </>
+            )}
 
             {/* One primary action; everything else is quiet */}
             <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-end">
               <Button disabled={isStarting} onClick={() => navigate(-1)} type="button" variant="ghost">
                 Cancel
               </Button>
-              <Button disabled={isStarting} size="lg" type="submit" variant="glow" className="sm:min-w-44">
+              <Button disabled={isStarting || (mode === 'local' && !form.local_area.trim())} size="lg" type="submit" variant="glow" className="sm:min-w-44">
                 {isStarting ? 'Starting scan…' : 'Find gaps'}
               </Button>
             </div>

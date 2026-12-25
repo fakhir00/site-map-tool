@@ -151,10 +151,20 @@ def _run_full_pipeline(project_id: str, scan_job_id: str, resume_existing: bool 
                         # Can't await in running loop — use thread
                         import concurrent.futures as cf
                         with cf.ThreadPoolExecutor(max_workers=1) as ex:
-                            fut = ex.submit(asyncio.run, generate_gold_hunter_seeds(homepage_url, homepage_text))
+                            fut = ex.submit(asyncio.run, generate_gold_hunter_seeds(
+                                homepage_url, homepage_text,
+                                mode=getattr(project, 'seo_mode', 'emd') or 'emd',
+                                local_area=getattr(project, 'local_area', None),
+                                search_locale=getattr(project, 'search_locale', 'us') or 'us',
+                            ))
                             gh_result = fut.result(timeout=60)
                     else:
-                        gh_result = loop.run_until_complete(generate_gold_hunter_seeds(homepage_url, homepage_text))
+                        gh_result = loop.run_until_complete(generate_gold_hunter_seeds(
+                            homepage_url, homepage_text,
+                            mode=getattr(project, 'seo_mode', 'emd') or 'emd',
+                            local_area=getattr(project, 'local_area', None),
+                            search_locale=getattr(project, 'search_locale', 'us') or 'us',
+                        ))
                     if gh_result and isinstance(gh_result, dict):
                         audit_summary = gh_result.get("audit_summary", "")
                         if isinstance(audit_summary, dict):
@@ -1535,6 +1545,27 @@ def _apply_scrape_result(url_record: Any, scrape_result: Any) -> bool:
     return True
 
 
+def _localize_search_query(seed: str, local_area: str | None) -> str:
+    """Local mode: search for competitors inside the demography.
+
+    Seeds from the local Seed Finder already carry the area; a bare service
+    seed gets the demography appended so competitor search stays local
+    instead of returning national results.
+    """
+    area = (local_area or "").strip()
+    query = (seed or "").strip()
+    if not area or not query:
+        return query
+    words = set(re.findall(r"[a-z0-9]+", query.lower()))
+    area_tokens = {
+        token for token in re.findall(r"[a-z0-9]+", area.lower())
+        if len(token) >= 3
+    }
+    if words & area_tokens or ("near" in words and "me" in words):
+        return query
+    return f"{query} {area}"
+
+
 def _discover_competitor_domains(
     project: Any,
     seed_keywords: list[str],
@@ -1561,6 +1592,8 @@ def _discover_competitor_domains(
     serp_limit = max(20, settings.GOOGLE_SERP_RESULT_LIMIT)
     per_kw_limit = max(4, min(serp_limit, candidate_limit // len(seed_keywords)))
     search_locale = getattr(project, 'search_locale', 'us') or 'us'
+    seo_mode = (getattr(project, 'seo_mode', 'emd') or 'emd').strip().lower()
+    local_area = getattr(project, 'local_area', None) if seo_mode == 'local' else None
     competitor_domains: list[str] = []
     competitor_roots: set[str] = set()
     candidate_signals: dict[str, dict[str, Any]] = {}
@@ -1628,6 +1661,8 @@ def _discover_competitor_domains(
         kw = kw.strip()
         if not kw: continue
         
+        search_query = _localize_search_query(kw, local_area) if local_area else kw
+
         logger.info(f"Discovering competitors for keyword: {kw}")
         start_count = len(competitor_domains)
         
@@ -1635,7 +1670,7 @@ def _discover_competitor_domains(
         primary_results_added = False
         if apify_search_available:
             apify_results = search_google_via_apify(
-                kw,
+                search_query,
                 max_results=serp_limit,
                 country_code=search_locale,
                 diagnostics=apify_diagnostics,
@@ -1658,7 +1693,7 @@ def _discover_competitor_domains(
             remaining = per_kw_limit - (len(competitor_domains) - start_count)
             result_details: dict[str, dict[str, str]] = {}
             for rank, href in enumerate(
-                _search_result_urls(kw, include_google=True, locale=search_locale, max_results=remaining,
+                _search_result_urls(search_query, include_google=True, locale=search_locale, max_results=remaining,
                                     result_details_out=result_details),
                 start=1,
             ):
@@ -1680,7 +1715,7 @@ def _discover_competitor_domains(
             for kw in seed_keywords if is_dataforseo_configured() else []:
                 with get_db() as provider_db:
                     provider_results = search_competitors(
-                        provider_db, kw, locale=search_locale, max_results=serp_limit,
+                        provider_db, _localize_search_query(kw, local_area) if local_area else kw, locale=search_locale, max_results=serp_limit,
                     )
                 for rank, res in enumerate(provider_results, start=1):
                     add_domain(
@@ -1703,6 +1738,8 @@ def _discover_competitor_domains(
         [candidate_signals[domain] for domain in balanced_domains if domain in candidate_signals],
         competitor_limit,
         project.audit_summary,
+        seo_mode=seo_mode,
+        local_area=local_area,
     )
     evidence_fallback = _high_confidence_competitor_fallback(
         balanced_domains,
@@ -2601,6 +2638,8 @@ def _llm_filter_competitor_domains(
     candidates: list[dict[str, Any]],
     competitor_limit: int,
     audit_summary: str | None = None,
+    seo_mode: str = "emd",
+    local_area: str | None = None,
 ) -> list[str] | None:
     from nlp.openrouter import is_ai_configured
     if not candidates or not is_ai_configured():
@@ -2614,6 +2653,8 @@ def _llm_filter_competitor_domains(
             candidates[: settings.MAX_COMPETITOR_JUDGE_CANDIDATES],
             audit_summary=audit_summary,
             max_domains=competitor_limit,
+            seo_mode=seo_mode,
+            local_area=local_area,
         )
         if judged is None:
             return None

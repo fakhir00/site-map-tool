@@ -351,6 +351,9 @@ function createProjectRecord(userId: string, payload: Record<string, unknown>) {
     target_keywords: Array.isArray(payload.target_keywords)
       ? payload.target_keywords.map((item) => String(item)).filter(Boolean)
       : null,
+    search_locale: String(payload.search_locale || 'us'),
+    seo_mode: payload.seo_mode === 'local' ? 'local' : 'emd',
+    local_area: payload.local_area ? String(payload.local_area) : null,
     status: 'pending',
     urls_found: 0,
     urls_processed: 0,

@@ -31,6 +31,8 @@ async def create_project(
         url_filter_patterns=patterns,
         target_keywords=body.target_keywords,
         search_locale=body.search_locale,
+        seo_mode="local" if (body.seo_mode or "").strip().lower() == "local" else "emd",
+        local_area=(body.local_area or "").strip() or None,
         audit_summary=body.audit_summary,
     )
     db.add(project)

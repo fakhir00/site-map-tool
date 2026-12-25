@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeft, ExternalLink, FileText, Globe2, Info, Pause, Play, RefreshCw, Timer, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ExternalLink, FileText, Globe2, MapPin, Info, Pause, Play, RefreshCw, Timer, X } from 'lucide-react'
 import { api, type Project, type ProjectSource, type ProjectStats, type ScanJob, type ScanProgress } from '../lib/api'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -159,6 +159,12 @@ export function ProjectDetail() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-display text-3xl font-bold tracking-tight text-ink">{project.name}</h2>
             {statusBadge(status)}
+            {project.seo_mode === 'local' && (
+              <Badge variant="amber">
+                <MapPin className="mr-1 h-3 w-3" />
+                Local{project.local_area ? ` · ${project.local_area}` : ''}
+              </Badge>
+            )}
           </div>
           <a className="mt-2.5 inline-flex items-center gap-2 text-sm text-muted transition-colors hover:text-ink" href={project.domain} rel="noopener noreferrer" target="_blank">
             <Globe2 className="h-4 w-4" />
