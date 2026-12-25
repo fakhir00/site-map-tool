@@ -86,6 +86,19 @@ async def _ensure_runtime_schema(conn):
             await conn.execute(text("ALTER TABLE projects ADD COLUMN audit_summary TEXT"))
         if "search_locale" not in project_columns:
             await conn.execute(text("ALTER TABLE projects ADD COLUMN search_locale VARCHAR(10) DEFAULT 'us'"))
+        if "seo_mode" not in project_columns:
+            await conn.execute(text("ALTER TABLE projects ADD COLUMN seo_mode VARCHAR(10) DEFAULT 'emd'"))
+        if "local_area" not in project_columns:
+            await conn.execute(text("ALTER TABLE projects ADD COLUMN local_area VARCHAR(255)"))
+        result = await conn.execute(text("PRAGMA table_info(goldhunter_scans)"))
+        goldhunter_columns = {row[1] for row in result.fetchall()}
+        if goldhunter_columns:
+            if "mode" not in goldhunter_columns:
+                await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN mode VARCHAR(10) DEFAULT 'emd'"))
+            if "local_area" not in goldhunter_columns:
+                await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN local_area VARCHAR(255)"))
+            if "search_locale" not in goldhunter_columns:
+                await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN search_locale VARCHAR(10) DEFAULT 'us'"))
         result = await conn.execute(text("PRAGMA table_info(urls)"))
         url_columns = {row[1] for row in result.fetchall()}
         if "source_type" not in url_columns:
@@ -147,6 +160,19 @@ async def _ensure_runtime_schema(conn):
         await conn.execute(text("ALTER TABLE projects ADD COLUMN audit_summary TEXT"))
     if "search_locale" not in columns:
         await conn.execute(text("ALTER TABLE projects ADD COLUMN search_locale VARCHAR(10) DEFAULT 'us'"))
+    if "seo_mode" not in columns:
+        await conn.execute(text("ALTER TABLE projects ADD COLUMN seo_mode VARCHAR(10) DEFAULT 'emd'"))
+    if "local_area" not in columns:
+        await conn.execute(text("ALTER TABLE projects ADD COLUMN local_area VARCHAR(255)"))
+    result = await conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'goldhunter_scans'"))
+    goldhunter_columns = {row[0] for row in result.fetchall()}
+    if goldhunter_columns:
+        if "mode" not in goldhunter_columns:
+            await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN mode VARCHAR(10) DEFAULT 'emd'"))
+        if "local_area" not in goldhunter_columns:
+            await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN local_area VARCHAR(255)"))
+        if "search_locale" not in goldhunter_columns:
+            await conn.execute(text("ALTER TABLE goldhunter_scans ADD COLUMN search_locale VARCHAR(10) DEFAULT 'us'"))
     if columns.get("url_filter_patterns") == "ARRAY":
         await conn.execute(
             text(

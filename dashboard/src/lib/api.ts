@@ -57,6 +57,9 @@ export type Project = {
   url_filter_patterns: string[] | null
   target_keywords: string[] | null
   audit_summary?: string | null
+  search_locale?: string
+  seo_mode?: string
+  local_area?: string | null
   status: 'pending' | 'running' | 'paused' | 'complete' | 'error'
   urls_found: number
   urls_processed: number
@@ -73,6 +76,8 @@ export type ProjectCreate = {
   scan_frequency?: string
   target_keywords: string[]
   search_locale?: string
+  seo_mode?: string
+  local_area?: string
   audit_summary?: string
 }
 

@@ -49,6 +49,8 @@ class Project(Base):
     audit_summary: Mapped[Optional[str]] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(50), default="pending")
     search_locale: Mapped[str] = mapped_column(String(10), default="us")
+    seo_mode: Mapped[str] = mapped_column(String(10), default="emd")
+    local_area: Mapped[Optional[str]] = mapped_column(String(255))
     urls_found: Mapped[int] = mapped_column(Integer, default=0)
     urls_processed: Mapped[int] = mapped_column(Integer, default=0)
     urls_failed: Mapped[int] = mapped_column(Integer, default=0)
@@ -251,6 +253,9 @@ class GoldHunterScan(Base):
     input_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     audit_summary: Mapped[Optional[str]] = mapped_column(Text)
     seeds: Mapped[Optional[list]] = mapped_column(JSON)
+    mode: Mapped[str] = mapped_column(String(10), default="emd")
+    local_area: Mapped[Optional[str]] = mapped_column(String(255))
+    search_locale: Mapped[str] = mapped_column(String(10), default="us")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user: Mapped["User"] = relationship("User", back_populates="goldhunter_scans")

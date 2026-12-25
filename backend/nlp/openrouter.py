@@ -1409,6 +1409,8 @@ def judge_competitor_domains(
     candidates: list[dict[str, Any]],
     audit_summary: str | None = None,
     max_domains: int = 25,
+    seo_mode: str = "emd",
+    local_area: str | None = None,
 ) -> list[dict[str, Any]] | None:
     """Use the LLM as the final gatekeeper for whether a domain is a true competitor."""
     if not is_ai_configured() or not candidates:
@@ -1423,9 +1425,25 @@ def judge_competitor_domains(
 2. Apply the Hard Block Rules: Reject sites that do not fit these criteria and are not thematically relevant for our Core Subject, Core Audience, and Core Action.
 """ if audit_summary else ""
 
+    local_context = ""
+    if (seo_mode or "").strip().lower() == "local":
+        area = (local_area or "").strip()
+        local_context = f"""
+**LOCAL MODE — DEMOGRAPHY: {area}**
+The target is a LOCAL business serving the demography above, not a national tool or EMD content site. Its competitors are other local businesses offering the same services inside that demography.
+LOCAL ACCEPTANCE RULES:
+- Accept local businesses whose ranking page offers the same service in or near {area}, including branded local sites (a local competitor is normally a brand, not an exact-match domain).
+- Accept a regional chain or franchise location page only when the observed page specifically serves {area}.
+LOCAL REJECTION RULES:
+- Reject national directories, marketplaces, and lead portals (Yelp, Angi, Thumbtack, Houzz, Bark, Bark-style listings) even when their page names the area.
+- Reject businesses whose observed page serves a different city or region outside the demography.
+- Reject DIY how-to publishers, product retailers, and job/career sites.
+Judge page match as: does the ranking page target the seed service for customers in {area}?
+"""
+
     prompt = f"""
 You are the final competitor judge for an SEO SaaS.
-{audit_context}
+{audit_context}{local_context}
 
 Target site:
 {own_domain}
@@ -2036,8 +2054,8 @@ Evaluation rules:
         return None
 
 
-async def generate_gold_hunter_seeds(url: str, url_content: str) -> dict[str, Any] | None:
-    """Generate 3-5 high-value seed keywords using the Gold Nugget Agent prompt."""
+async def _generate_gold_hunter_seeds_emd(url: str, url_content: str) -> dict[str, Any] | None:
+    """EMD process: generate 3-5 high-value seed keywords using the Gold Nugget Agent prompt."""
     if not is_ai_configured():
         logger.error("AI API key not configured")
         return None
@@ -2175,3 +2193,178 @@ Mandatory corrections:
     except Exception as exc:
         logger.warning("Gold hunter failed: %s", exc)
         return None
+
+
+async def _generate_gold_hunter_seeds_local(
+    url: str,
+    url_content: str,
+    local_area: str,
+    search_locale: str = "us",
+) -> dict[str, Any] | None:
+    """Local process: fine-tuned copy of the EMD Gold Nugget Agent for local SEO.
+
+    Mines 3-5 seed keywords for a local business/service site serving one
+    demography (service area). Seeds are service + demography combinations a
+    person inside that area would type to hire the business.
+    """
+    if not is_ai_configured():
+        logger.error("AI API key not configured")
+        return None
+
+    area = (local_area or "").strip()
+    prompt = f"""
+[SYSTEM COMMANDS]
+
+You are the Local Gold Nugget Agent. Your purpose is to mine 3 to 5 high-value LOCAL seed keywords from any given URL. This is a local business or local service site, not a national tool or content site. Every seed must belong to the business's services inside its demography (service area).
+
+INPUT URL: {url}
+SERVICE AREA / DEMOGRAPHY: {area}
+REGION: {search_locale}
+URL CONTENT:
+{url_content[:18000]}
+
+PHASE 1: LOCAL SITE AUDIT
+Audit the URL's visible content (Title, H1, Meta, Services, Service Area, Copy, contact details, address, hours, reviews). Extract:
+- Primary Service: the exact main service this business sells (e.g. "plumber", "roof repair", "family dentist"). Be specific to this business; reject broad labels such as "home services", "healthcare", or "contractor" by themselves.
+- Services Offered: an exhaustive evidence inventory. Every service named in URL CONTENT must appear, including services named in SAME-SITE LINKED PAGES AND TOOLS. Never invent a service.
+- Service Area Evidence: every city, town, neighborhood, county, or ZIP the page says the business serves. The declared demography is "{area}"; page evidence may name sub-areas inside it.
+- Core Action (the exact job the customer hires this business to do)
+- Target Audience: who inside the demography hires them (homeowners, landlords, businesses, etc.)
+- Local Search Intents: identify the intents this exact business serves. Use precise labels such as transactional, emergency, near-me, same-day, commercial-investigation, comparison, or informational. A hire-a-service business normally needs transactional; add emergency or same-day only when the page supports urgent service.
+- Trust Signals: licenses, years in business, reviews, guarantees, financing, free estimates — only when stated.
+- Hard Boundaries (DOES NOT): services it does not offer and places it does not serve.
+
+CAPABILITY EVIDENCE RULES (MANDATORY)
+- Add services and places only when directly supported by URL CONTENT or the declared demography. Never infer or invent a service or a location.
+- Review Title, H1, Meta, service lists, service-area sections, footer address, and same-site linked service page names before finalizing.
+- Before returning JSON, perform a coverage check against URL CONTENT and add every omitted supported service and served place.
+
+PHASE 2: DEMOGRAPHY FENCING
+Every seed must live inside SERVICE x DEMOGRAPHY. Ban national and generic topics ("how to fix a leak", "best water heater brands", "plumber salary"). Ban other cities and regions outside the service area. Ban DIY how-to and product-shopping queries unless the business explicitly sells that. If the Primary Service is vague, force-inject the strongest specific service anchor discovered during the audit.
+
+PHASE 3: LOCAL SEED DISCOVERY
+Generate 8-10 candidate seeds inside the exact service and demography. The first candidate must be the primary service + primary area (for example "plumber {area}"). The remaining candidates must be natural local queries for the same business:
+- other supported services + area ("water heater repair {area}")
+- emergency or urgent variants, only when supported ("emergency plumber {area}")
+- service-area page topics: service + a named sub-area inside the demography
+- at most one "near me" variant ("plumber near me")
+- local cost/price or best/comparison queries, only when the page supports that angle ("best plumber in {area}")
+
+PHASE 4: STRICT LOCAL SEED FILTER (MANDATORY)
+- Keep the primary service + primary area as seed 1. Never remove it because of guessed volume.
+- Every seed must be a query a person inside the demography would type to hire this business or a direct local competitor.
+- Every seed must contain the area name, a named sub-area, or an explicit local modifier such as "near me" or "in {area}".
+- Reject national informational topics, DIY guides, product shopping, job/career queries, franchise or directory topics, and any place outside the service area.
+- Never assume search volume. DataForSEO will measure demand later.
+- A seed may target a useful low-volume local long-tail; local relevance and direct local competition matter more than a guessed volume threshold.
+
+PHASE 6: FINAL OUTPUT
+Select 3 to 5 distinct, tightly connected local seeds. Never return fewer than 3 or more than 5. Explain the direct relationship of each seed to the service, demography, audience, and local search intent without inventing volume.
+
+Return ONLY a JSON object in this exact format:
+{{
+  "audit_summary": {{
+    "primary_keyword": "primary service + primary area",
+    "industry_niche": "narrow local trade/service and demography",
+    "core_action": "what customers hire this business to do",
+    "target_audience": ["specific audience segments inside the demography"],
+    "search_intents": ["individual precise local intent labels that apply to this exact business"],
+    "capabilities": ["exhaustive, source-supported services offered"],
+    "hard_boundaries": ["services it does not offer and places it does not serve"],
+    "content_opportunities": ["evidence-based local topic families to investigate"],
+    "service_area": "{area}",
+    "services": ["supported services, most important first"]
+  }},
+  "seeds": [
+    {{
+      "keyword": "primary service + primary area",
+      "justification": "Why it passed..."
+    }},
+    {{
+      "keyword": "local seed phrase 2",
+      "justification": "Why it passed..."
+    }},
+    {{
+      "keyword": "local seed phrase 3",
+      "justification": "Why it passed..."
+    }}
+  ]
+}}
+"""
+    try:
+        payload = await _achat_json(
+            system_prompt="You output only valid JSON. You are the Local Gold Nugget Agent.",
+            user_prompt=prompt,
+            temperature=0.3,
+            max_tokens=2500,
+        )
+        if not isinstance(payload, dict):
+            return None
+        verification_prompt = f"""
+Audit and repair this Local Gold Hunter result against the source page. Return the complete corrected JSON object using the exact same schema.
+
+SOURCE URL: {url}
+SERVICE AREA / DEMOGRAPHY: {area}
+SITE_CONTENT:
+{url_content[:18000]}
+
+DRAFT RESULT:
+{json.dumps(payload)}
+
+Mandatory corrections:
+1. Treat the demography "{area}" as the geographic boundary. Make industry_niche narrow and specific to this exact local business, its trade, and its demography. Never use a broad industry label alone.
+2. Make search_intents an array of precise applicable local labels (transactional, emergency, near-me, same-day, commercial-investigation, comparison, informational). Add emergency or same-day only when the page supports urgent service.
+3. Rebuild capabilities and services as an exhaustive source evidence inventory. Include every service stated in SITE_CONTENT and every related service named in SAME-SITE LINKED PAGES AND TOOLS.
+4. Add nothing that SITE_CONTENT does not support. Do not invent a service, a place, or a trust signal.
+5. Remove competitor_profile if present. Keep 3 to 5 distinct, tightly relevant local seeds. Seed 1 must be the primary service + primary area. Every seed must contain the area name, a named sub-area inside the demography, or an explicit local modifier. Remove any national, DIY, product-shopping, or outside-area seed.
+6. Keep service_area exactly "{area}".
+"""
+        try:
+            verified = await _achat_json(
+                system_prompt="You are a source-grounded local business auditor. Return only valid JSON and never invent a service or place.",
+                user_prompt=verification_prompt,
+                temperature=0.0,
+                max_tokens=3000,
+            )
+            if isinstance(verified, dict) and isinstance(verified.get("audit_summary"), dict):
+                payload = verified
+        except Exception as exc:
+            logger.warning("Local gold hunter audit verification failed; using first grounded result: %s", exc)
+        audit = payload.get("audit_summary")
+        if isinstance(audit, dict):
+            audit.pop("competitor_profile", None)
+            audit["service_area"] = area
+            aliases = {
+                "commercial": "commercial-investigation",
+                "commercial investigation": "commercial-investigation",
+                "tool use": "tool-use",
+                "near me": "near-me",
+                "same day": "same-day",
+            }
+            intents = []
+            for value in audit.get("search_intents", []) or []:
+                intent = str(value).strip().lower().replace("_", "-")
+                intent = aliases.get(intent, intent)
+                if intent and intent not in intents:
+                    intents.append(intent)
+            audit["search_intents"] = intents
+        return payload
+    except Exception as exc:
+        logger.warning("Local gold hunter failed: %s", exc)
+        return None
+
+
+async def generate_gold_hunter_seeds(
+    url: str,
+    url_content: str,
+    mode: str = "emd",
+    local_area: str | None = None,
+    search_locale: str = "us",
+) -> dict[str, Any] | None:
+    """Mine seed keywords. mode="emd" runs the original EMD process;
+    mode="local" runs its fine-tuned local-SEO copy for one demography."""
+    if (mode or "").strip().lower() == "local":
+        return await _generate_gold_hunter_seeds_local(
+            url, url_content, (local_area or "").strip(), search_locale or "us",
+        )
+    return await _generate_gold_hunter_seeds_emd(url, url_content)
